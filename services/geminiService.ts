@@ -1,6 +1,7 @@
 
+
 import { GoogleGenAI, Chat, Type } from "@google/genai";
-import { Scenario, Message } from "../types";
+import { Scenario, Message, Dialect } from "../types";
 
 export const parseContentAndSuggestions = (fullText: string): { cleanText: string, suggestions: string[] } => {
   const suggestionRegex = /<suggestions>([\s\S]*?)<\/suggestions>/i;
@@ -15,26 +16,18 @@ export const parseContentAndSuggestions = (fullText: string): { cleanText: strin
     if (suggestionMatch[1]) {
       const rawSuggestions = suggestionMatch[1].trim();
       
-      // Improved Parsing Logic
-      // 1. Try splitting by Pipe '|'
       if (rawSuggestions.includes('|')) {
         suggestions = rawSuggestions.split('|');
       } 
-      // 2. Try splitting by inline numbered lists (e.g., "1. Go left 2. Go right")
-      // This regex looks for a digit followed by a dot or paren, ensuring it's not part of a sentence.
       else if (/\d+[\.)]\s+/.test(rawSuggestions)) {
-         // Split by the number pattern, but filter out empty strings
          suggestions = rawSuggestions.split(/\d+[\.)]\s+/).filter(s => s.trim().length > 0);
-         // If that resulted in just one big string (failed split), fall back to newlines
          if (suggestions.length === 1 && rawSuggestions.includes('\n')) {
              suggestions = rawSuggestions.split('\n');
          }
       }
-      // 3. Fallback to newlines
       else if (rawSuggestions.includes('\n')) {
         suggestions = rawSuggestions.split('\n');
       }
-      // 4. Last resort: just one item
       else {
         suggestions = [rawSuggestions];
       }
@@ -42,11 +35,10 @@ export const parseContentAndSuggestions = (fullText: string): { cleanText: strin
       suggestions = suggestions
         .map(s => s.trim())
         .filter(s => s.length > 0)
-        .map(s => s.replace(/^[-*•]\s*/, '')); // Clean bullet points if any
+        .map(s => s.replace(/^[-*•]\s*/, '')); 
     }
   }
 
-  // Fallback cleanup
   cleanText = cleanText.replace(/Suggestions:.*$/i, '').trim();
 
   return { cleanText, suggestions };
@@ -56,34 +48,58 @@ export class ChatService {
   private client: GoogleGenAI;
   private chatSession: Chat | null = null;
   private currentModel: string = 'gemini-3-flash-preview'; 
+  private apiKey: string = process.env.API_KEY || '';
 
   constructor() {
-    this.client = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    this.client = new GoogleGenAI({ apiKey: this.apiKey });
   }
 
-  startSession(scenario: Scenario, historyMessages: any[] = [], currentSummary: string = '', overrideInstruction?: string) {
-    // 1. Prepare System Instruction with Memory & Overrides
+  setApiKey(key: string) {
+      this.apiKey = key;
+      this.client = new GoogleGenAI({ apiKey: key });
+  }
+
+  startSession(
+      scenario: Scenario, 
+      historyMessages: any[] = [], 
+      currentSummary: string = '', 
+      overrideInstruction?: string,
+      dialect: Dialect = 'fusha'
+  ) {
+    let dialectInstruction = "";
+    switch (dialect) {
+        case 'egyptian': dialectInstruction = "تحدث باللهجة المصرية العامية (طبيعية، خفيفة الظل، واستخدم مصطلحات مصرية)."; break;
+        case 'levantine': dialectInstruction = "تحدث باللهجة الشامية (لبناني/سوري) بشكل طبيعي."; break;
+        case 'saudi': dialectInstruction = "تحدث باللهجة السعودية البيضاء."; break;
+        case 'english': dialectInstruction = "SPEAK IN ENGLISH ONLY. Narrate and dialogue in English."; break;
+        default: dialectInstruction = "تحدث باللغة العربية الفصحى السردية الممتعة."; break;
+    }
+
     let baseInstruction = overrideInstruction || scenario.systemInstruction;
     
     let enhancedSystemInstruction = `
       ${baseInstruction}
+      
+      === إعدادات اللغة ===
+      ${dialectInstruction}
 
-      IMPORTANT: When characters speak, output format MUST be: "CharacterName: Dialogue".
-      If a character is whispering or shouting, do NOT put that in the name. 
-      Incorrect: "Ahmed (whispering): hello"
-      Correct: "Ahmed: (whispering) hello"
+      === القواعد الصارمة ===
+      1. عندما تتحدث الشخصيات استخدم الصيغة: "اسم الشخصية: الحوار".
+      2. لا تضع وصف المشاعر داخل الاسم (خطأ: "أحمد (يضحك):.."). ضعه في النص (صح: "أحمد: (يضحك) ...").
+      3. كن مبدعاً ولا تكرر الجمل.
     `;
     
     if (currentSummary) {
       enhancedSystemInstruction += `
-      \n=== ذاكرة الأحداث السابقة (Long-Term Memory) ===
-      فيما يلي ملخص للأحداث التي وقعت سابقاً. يجب عليك أخذها في الاعتبار للحفاظ على السياق:
+      \n=== الذاكرة طويلة المدى (Long-Term Memory) ===
+      أحداث سابقة مهمة جداً يجب تذكرها والبناء عليها:
       ${currentSummary}
       ===============================================
       `;
     }
 
-    const recentHistory = historyMessages.slice(-20).map(m => ({
+    // Keep last 30 messages for immediate context to improve memory
+    const recentHistory = historyMessages.slice(-30).map(m => ({
       role: m.role,
       parts: [{ text: m.text }]
     }));
@@ -92,8 +108,7 @@ export class ChatService {
       model: this.currentModel, 
       config: {
         systemInstruction: enhancedSystemInstruction,
-        temperature: 0.9, 
-        maxOutputTokens: 8192, 
+        temperature: 0.9,
       },
       history: recentHistory.length > 0 ? recentHistory : undefined
     });
@@ -135,12 +150,13 @@ export class ChatService {
     const chatLog = oldMessages.map(m => `${m.role === 'user' ? 'البطل' : 'الراوي'}: ${m.text}`).join('\n');
     
     const prompt = existingSummary 
-      ? `لديك ملخص سابق: "${existingSummary}".
-         وأحداث جديدة:
+      ? `قم بتحديث "الذاكرة طويلة المدى" للقصة.
+         الذاكرة الحالية: "${existingSummary}".
+         الأحداث الجديدة:
          ${chatLog}
          
-         ادمج الأحداث الجديدة مع الملخص السابق لتكوين ملخص شامل ومحدث.`
-      : `لخص أحداث القصة التالية في فقرة واحدة مركزة لتكون ذاكرة للذكاء الاصطناعي:
+         المطلوب: ادمج الأحداث الجديدة مع القديمة في نص متماسك يحفظ الأسماء، الأماكن، والأدوات المهمة. احذف التفاصيل غير المهمة.`
+      : `قم بإنشاء "ذاكرة أساسية" للقصة من هذه الأحداث. ركز على الحقائق، الأسماء، والأهداف الحالية:
          ${chatLog}`;
 
     try {
@@ -155,14 +171,13 @@ export class ChatService {
     }
   }
 
-  async createCustomScenario(role: string, plot: string): Promise<Scenario> {
+  async createCustomScenario(role: string, plot: string, icon: string = '✨'): Promise<Scenario> {
     try {
       const response = await this.client.models.generateContent({
         model: 'gemini-3-flash-preview',
-        contents: `Create a creative RPG scenario where user plays as: "${role}", plot: "${plot}".
-        Return JSON.
-        fields: title, description, icon, color (tailwind), backgroundImageKeyword, initialMessage (Format: "الراوي: ...\n\nChar: ..."), category, firstCharacterName.
-        `,
+        contents: `Create RPG scenario. Role: "${role}", Plot: "${plot}".
+        Return JSON fields: title, description, color (tailwind text class), backgroundImageKeyword, initialMessage, category.
+        Icon is provided separately.`,
         config: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -170,31 +185,25 @@ export class ChatService {
                 properties: {
                     title: { type: Type.STRING },
                     description: { type: Type.STRING },
-                    icon: { type: Type.STRING },
                     color: { type: Type.STRING },
                     backgroundImageKeyword: { type: Type.STRING },
                     initialMessage: { type: Type.STRING },
                     category: { type: Type.STRING },
-                    firstCharacterName: { type: Type.STRING }
                 }
             }
         }
       });
 
       let text = response.text || "{}";
-      text = text.replace(/```json/g, '').replace(/```/g, '').trim();
       const data = JSON.parse(text);
 
       return {
         id: `custom-${Date.now()}`,
         isCustom: true,
+        icon: icon,
         backgroundImage: `https://source.unsplash.com/1600x900/?${encodeURIComponent(data.backgroundImageKeyword)}`, 
         systemInstruction: `
         أنت مدير لعبة (Game Master). المستخدم: ${role}. القصة: ${plot}.
-        القواعد:
-        1. ابدأ بـ "الراوي: [وصف]".
-        2. ثم "[الاسم]: [حوار]".
-        3. <suggestions>3 خيارات بصيغة المتكلم</suggestions>.
         `,
         ...data
       };
@@ -203,59 +212,22 @@ export class ChatService {
     }
   }
 
-  async generateNovelChapter(messages: Message[]): Promise<string> {
-    const chatLog = messages.map(m => `${m.role === 'user' ? 'البطل' : 'الراوي'}: ${m.text}`).join('\n');
-    const response = await this.client.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `حول هذا الجزء من المحادثة إلى فصل روائي قصير يكمل ما قبله.
-        
-        السجل:
-        ${chatLog}
-        
-        اكتب الفصل مباشرة:`
-    });
-    return response.text || "";
-  }
-
-  async generateNovelFull(chapters: string[], currentMessages: Message[]): Promise<string> {
-     // Concatenate chapters + convert current buffer
-     let fullNovel = chapters.join('\n\n***\n\n');
-     if (currentMessages.length > 0) {
-         const lastChapter = await this.generateNovelChapter(currentMessages);
-         fullNovel += '\n\n***\n\n' + lastChapter;
-     }
-     return fullNovel;
-  }
-
   async summarizeChat(messages: Message[]): Promise<string> {
     const chatLog = messages.map(m => `${m.role === 'user' ? 'أنا' : 'الراوي'}: ${m.text}`).join('\n');
     const response = await this.client.models.generateContent({
         model: 'gemini-3-flash-preview',
-        contents: `إعمل ملخص سريع للي حصل في الرسائل دي باللهجة المصرية العامية الظريفة (زي الحكاوي على القهوة كدا) عشان المستخدم يفتكر هو وقف فين وما ينساش التفاصيل:
-        
+        contents: `لخص ما حدث مؤخراً بأسلوب قصصي شيق:
         ${chatLog}`
-    });
-    return response.text || "";
-  }
-
-  async getCharacterDescription(characterName: string, chatHistory: Message[]): Promise<string> {
-    const context = chatHistory.slice(-10).map(m => m.text).join('\n'); 
-    const response = await this.client.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: `صف الشخصية "${characterName}" باختصار بناءً على:
-      ${context}`,
     });
     return response.text || "";
   }
   
   async getCharactersList(chatHistory: Message[]): Promise<{name: string, bio: string}[]> {
-      // Analyze chat to find characters
-      const context = chatHistory.slice(-30).map(m => m.text).join('\n');
+      const context = chatHistory.slice(-40).map(m => m.text).join('\n');
       try {
         const response = await this.client.models.generateContent({
             model: 'gemini-3-flash-preview',
-            contents: `Extract main characters from this text (excluding the user/hero). Return JSON list with name and a very short bio (10 words).
-            Text: ${context}`,
+            contents: `Extract characters. JSON list {name, bio}. Context: ${context}`,
             config: {
                 responseMimeType: "application/json",
                 responseSchema: {

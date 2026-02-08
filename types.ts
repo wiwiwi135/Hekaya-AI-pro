@@ -1,5 +1,8 @@
 
+
 export type ScenarioCategory = 'historical' | 'horror' | 'scifi' | 'fantasy' | 'mystery' | 'drama' | 'action';
+
+export type Dialect = 'egyptian' | 'fusha' | 'levantine' | 'english' | 'saudi';
 
 export interface Scenario {
   id: string;
@@ -24,13 +27,6 @@ export interface Message {
   timestamp: number;
 }
 
-export interface RecapEntry {
-  id: string;
-  timestamp: number;
-  summaryText: string;
-  coveredMessagesCount: number; // How many messages this summary covers
-}
-
 export interface ChatSessionState {
   messages: Message[];
   suggestions: string[];
@@ -38,9 +34,17 @@ export interface ChatSessionState {
   characterAvatars: { [characterName: string]: string }; 
   isTyping: boolean;
   summary: string; 
-  novelChapters: string[]; // Store auto-generated novel chapters
-  recapHistory: RecapEntry[]; // Store history of summaries
-  modifiedSystemInstruction?: string; // Allow user to tweak instructions mid-game
+  novelChapters: string[]; 
+  modifiedSystemInstruction?: string; 
+  dialect: Dialect;
+}
+
+export interface GameStats {
+  hp: number;
+  maxHp: number;
+  currentObjective: string;
+  location: string;
+  inventory: string[];
 }
 
 export interface ExportedSession {
@@ -52,8 +56,8 @@ export interface ExportedSession {
   characterAvatars: { [characterName: string]: string };
   summary?: string; 
   novelChapters?: string[];
-  recapHistory?: RecapEntry[];
-  password?: string; // If exported file is protected (Legacy/Simple UI lock)
+  password?: string; 
+  dialect?: Dialect;
 }
 
 export interface EncryptedExport {

@@ -2,8 +2,12 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hikaya AI - Roleplay Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#030712" />
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="/manifest.json">
+    <title>Hikaya AI - حكاية</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800&display=swap" rel="stylesheet">
     <script>
@@ -25,6 +29,7 @@
               'fade-in-up': 'fadeInUp 0.4s ease-out forwards',
               'slide-in-right': 'slideInRight 0.3s ease-out forwards',
               'pop-in': 'popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards',
+              'spin-slow': 'spin 3s linear infinite',
             },
             keyframes: {
               fadeInUp: {
@@ -50,6 +55,7 @@
         color: #e5e7eb;
         background-image: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #030712 50%);
         background-attachment: fixed;
+        overscroll-behavior-y: none; /* Prevent pull-to-refresh on mobile */
       }
       /* Custom scrollbar for dark theme */
       ::-webkit-scrollbar {
@@ -68,17 +74,16 @@
         background: #6366f1; 
       }
       .glass-panel {
-        background: rgba(17, 24, 39, 0.7);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
+        background: rgba(17, 24, 39, 0.8);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
         border: 1px solid rgba(255, 255, 255, 0.08);
       }
-      /* Smooth button hover interaction */
       .action-btn {
         transition: all 0.2s ease;
       }
       .action-btn:active {
-        transform: scale(0.97);
+        transform: scale(0.95);
       }
     </style>
   <script type="importmap">
